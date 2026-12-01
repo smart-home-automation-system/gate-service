@@ -24,7 +24,8 @@ import java.util.function.Function;
 //What the API does (HAS-449): the opening from the dashboard - the member checked against the household profiles of
 //database-service, then the gate opened as GateOpener does - and the read of the gate. The member is stored as the
 //registry spells the name; the case of the name in the request does not matter, as the registry keeps names unique
-//ignoring it. Since HAS-552 the read tells what the opening sensors of the gate say, as a garage gate is told
+//ignoring it. Since HAS-552 the read tells what the opening sensors of the gate say, as a garage gate is told, and since
+//HAS-553 whether they answered the last pulse
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -75,7 +76,8 @@ public class GateService {
             .map(device -> garageSensors.stateOf(device, LocalDateTime.now(clock)));
         return new GateReply.Gate(state.device().id(), state.reachable(), state.safe(), state.autoOff(), state.checkedAt(),
             reading.map(GarageReading::state).orElse(null), reading.map(GarageReading::since).orElse(null),
-            reading.map(read -> state.device().sensors()).orElse(null));
+            reading.map(read -> state.device().sensors()).orElse(null),
+            gateOpener.lastCommandConfirmed(state.device()).orElse(null));
     }
 
     private Mono<Optional<GateReply.Ring>> lastRing() {

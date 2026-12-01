@@ -4,6 +4,9 @@ import cloud.cholewa.gate.config.GateProperties;
 import cloud.cholewa.gate.database.GateCommandEntity;
 import cloud.cholewa.gate.database.GateCommandRepository;
 import cloud.cholewa.gate.error.GateException;
+import cloud.cholewa.gate.garage.GarageSensors;
+import cloud.cholewa.gate.garage.GarageSensors.GarageReading;
+import cloud.cholewa.gate.garage.GarageState;
 import cloud.cholewa.gate.household.HouseholdNotifier;
 import cloud.cholewa.home.model.GateOpenSource;
 import cloud.cholewa.shelly.http.ShellyGen1Client;
@@ -49,8 +52,10 @@ class GateOpenerTest {
     private final ShellyGen1Client shelly = mock(ShellyGen1Client.class);
     private final GateCommandRepository repository = mock(GateCommandRepository.class);
     private final HouseholdNotifier notifier = mock(HouseholdNotifier.class);
+    private final GarageSensors garageSensors = mock(GarageSensors.class);
     private final MovableClock clock = new MovableClock(START);
-    private final GateOpener opener = new GateOpener(gateRegistry, shelly, repository, notifier, PROPERTIES, clock);
+    private final GateOpener opener = new GateOpener(gateRegistry, shelly, repository, notifier, garageSensors, PROPERTIES,
+        clock);
 
     @BeforeEach
     void setUp() {
@@ -58,6 +63,92 @@ class GateOpenerTest {
         when(shelly.relay(anyString(), anyInt(), anyBoolean())).thenReturn(Mono.just(mock(Relay.class)));
         when(repository.save(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(notifier.gateOpened(any(), any(), any(), any())).thenReturn(Mono.empty());
+        when(garageSensors.stateOf(any(GateDevice.class), any())).thenReturn(CLOSED);
+    }
+
+    private static final GateDevice WITH_SENSOR = new GateDevice(147L, "Gate", "192.0.2.85", 0, List.of(164L));
+    private static final GarageReading CLOSED =
+        new GarageReading(GarageState.CLOSED, LocalDateTime.of(2026, 11, 18, 8, 30), LocalDateTime.of(2026, 11, 18, 8, 59));
+    private static final GarageReading OPEN =
+        new GarageReading(GarageState.OPEN, LocalDateTime.of(2026, 11, 18, 9, 0, 1), LocalDateTime.of(2026, 11, 18, 9, 0, 1));
+
+    private void withSensor() {
+        when(gateRegistry.current()).thenReturn(Optional.of(new GateRegistry.GateState(WITH_SENSOR, 1.0, true, null)));
+    }
+
+    //HAS-553: a pulse the sensor answered with a change is confirmed, whatever opened the gate
+    @Test
+    void should_confirm_a_pulse_its_sensor_answered() {
+        withSensor();
+        opener.open(GateOpener.Source.SCREEN, null).as(StepVerifier::create).verifyComplete();
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).isEmpty();
+
+        when(garageSensors.stateOf(any(GateDevice.class), any())).thenReturn(OPEN);
+        clock.moveBy(Duration.ofSeconds(2));
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).contains(true);
+        clock.moveBy(Duration.ofMinutes(5));
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).contains(true);
+    }
+
+    //no change within 60 s is not confirmed - judged by the change, never by the clock of the gateway
+    @Test
+    void should_not_confirm_a_pulse_its_sensor_did_not_answer_within_a_minute() {
+        withSensor();
+        opener.open(GateOpener.Source.DASHBOARD, "Anna").as(StepVerifier::create).verifyComplete();
+
+        clock.moveBy(Duration.ofSeconds(59));
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).isEmpty();
+        clock.moveBy(Duration.ofSeconds(1));
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).contains(false);
+    }
+
+    //a sensor not known now is no answer either way - left out, never false; known again with a change - confirmed
+    @Test
+    void should_leave_out_the_confirmation_while_the_sensor_is_not_known() {
+        final GarageReading unknown = new GarageReading(GarageState.UNKNOWN, null, null);
+        when(garageSensors.stateOf(any(GateDevice.class), any())).thenReturn(unknown);
+        withSensor();
+        opener.open(GateOpener.Source.SCREEN, null).as(StepVerifier::create).verifyComplete();
+
+        clock.moveBy(Duration.ofMinutes(2));
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).isEmpty();
+
+        when(garageSensors.stateOf(any(GateDevice.class), any())).thenReturn(OPEN);
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).contains(true);
+    }
+
+    //a second pulse within 60 s cancels the check - a gate stopped half-way reports nothing new
+    @Test
+    void should_cancel_the_check_on_a_second_pulse_within_a_minute() {
+        withSensor();
+        opener.open(GateOpener.Source.PANEL, null).as(StepVerifier::create).verifyComplete();
+        clock.moveBy(Duration.ofSeconds(20));
+        opener.open(GateOpener.Source.PANEL, null).as(StepVerifier::create).verifyComplete();
+
+        clock.moveBy(Duration.ofMinutes(2));
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).isEmpty();
+
+        opener.open(GateOpener.Source.PANEL, null).as(StepVerifier::create).verifyComplete();
+        clock.moveBy(Duration.ofSeconds(60));
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).contains(false);
+    }
+
+    //left out for a gate without a sensor, before any pulse, and for a pulse the Shelly did not take
+    @Test
+    void should_leave_out_the_confirmation_without_a_sensor_or_a_pulse() {
+        assertThat(opener.lastCommandConfirmed(WITH_SENSOR)).isEmpty();
+
+        opener.open(GateOpener.Source.SCREEN, null).as(StepVerifier::create).verifyComplete();
+        clock.moveBy(Duration.ofMinutes(2));
+        assertThat(opener.lastCommandConfirmed(GATE)).isEmpty();
+
+        withSensor();
+        final GateOpener another = new GateOpener(gateRegistry, shelly, repository, notifier, garageSensors, PROPERTIES,
+            clock);
+        when(shelly.relay(anyString(), anyInt(), anyBoolean())).thenReturn(Mono.error(new IllegalStateException("down")));
+        another.open(GateOpener.Source.SCREEN, null).as(StepVerifier::create).verifyError(GateException.DeviceFailed.class);
+        clock.moveBy(Duration.ofMinutes(2));
+        assertThat(another.lastCommandConfirmed(WITH_SENSOR)).isEmpty();
     }
 
     //HAS-452: a pulse the Shelly took is told to the household, with where from and who

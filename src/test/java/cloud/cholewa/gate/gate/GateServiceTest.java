@@ -134,7 +134,7 @@ class GateServiceTest {
 
         service.read().as(StepVerifier::create)
             .assertNext(reply -> assertThat(reply).isEqualTo(new GateReply(
-                new GateReply.Gate(147L, true, true, 1.0, AT, null, null, null),
+                new GateReply.Gate(147L, true, true, 1.0, AT, null, null, null, null),
                 new GateReply.Bridge(true, AT),
                 new GateReply.Ring(AT.minusMinutes(3), "10010100000"),
                 new GateReply.Opening(AT.minusMinutes(1), "dashboard", "Anna"))))
@@ -154,11 +154,27 @@ class GateServiceTest {
 
         service.read().as(StepVerifier::create)
             .assertNext(reply -> assertThat(reply.gate())
-                .isEqualTo(new GateReply.Gate(147L, true, true, 1.0, AT, GarageState.OPEN, AT.minusMinutes(2), List.of(164L))))
+                .isEqualTo(new GateReply.Gate(147L, true, true, 1.0, AT, GarageState.OPEN, AT.minusMinutes(2), List.of(164L), null)))
             .verifyComplete();
         service.read().as(StepVerifier::create)
             .assertNext(reply -> assertThat(reply.gate())
-                .isEqualTo(new GateReply.Gate(147L, true, true, 1.0, AT, GarageState.UNKNOWN, null, List.of(164L))))
+                .isEqualTo(new GateReply.Gate(147L, true, true, 1.0, AT, GarageState.UNKNOWN, null, List.of(164L), null)))
+            .verifyComplete();
+    }
+
+    //HAS-553: whether the sensor answered the last pulse, as the opener judged it
+    @Test
+    void should_read_whether_the_last_pulse_was_confirmed() {
+        final GateDevice gate = new GateDevice(147, "Gate", "192.0.2.85", 0, List.of(164L));
+        when(gateRegistry.current()).thenReturn(Optional.of(new GateRegistry.GateState(gate, 1.0, true, AT)));
+        when(events.findFirstByKindOrderByOccurredAtDesc(any())).thenReturn(Mono.empty());
+        when(commands.findFirstByOutcomeOrderByAtDesc(any())).thenReturn(Mono.empty());
+        when(garageSensors.stateOf(gate, NOW))
+            .thenReturn(new GarageSensors.GarageReading(GarageState.OPEN, AT.minusMinutes(2), NOW));
+        when(opener.lastCommandConfirmed(gate)).thenReturn(Optional.of(false));
+
+        service.read().as(StepVerifier::create)
+            .assertNext(reply -> assertThat(reply.gate().lastCommandConfirmed()).isFalse())
             .verifyComplete();
     }
 

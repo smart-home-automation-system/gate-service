@@ -15,10 +15,12 @@ public record GateReply(Gate gate, Bridge bridge, Ring lastRing, Opening lastOpe
     //the Shelly of the gate: its registry id, whether its last read answered, whether its relay switches itself off (only
     //then is it commanded), and when it was read. Since HAS-552 what its opening sensors say - state open, closed or
     //unknown, since when its gateway heard the reading that decides it (left out when not known) and the registry ids of
-    //the sensors; all three left out for a gate without a sensor - missing is never closed
+    //the sensors; all three left out for a gate without a sensor - missing is never closed. Since HAS-553 whether its
+    //sensors answered the last pulse, whatever opened it (lastCommandConfirmed: left out without a sensor, with no pulse
+    //since the start, while it is checked or when a second pulse cancelled the check)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Gate(Long id, Boolean reachable, Boolean safe, Double autoOffSeconds, LocalDateTime checkedAt,
-                       GarageState state, LocalDateTime since, List<Long> sensors) {
+                       GarageState state, LocalDateTime since, List<Long> sensors, Boolean lastCommandConfirmed) {
     }
 
     //the last availability the bridge published and when it was heard

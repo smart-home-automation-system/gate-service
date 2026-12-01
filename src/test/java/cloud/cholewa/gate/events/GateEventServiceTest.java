@@ -48,6 +48,31 @@ class GateEventServiceTest {
             .verifyComplete();
     }
 
+    //HAS-553: an opening of the driveway gate by a remote control - no command, its changes as the kind driveway, the gate
+    //left out as in its commands; an opening from the screen beside its command
+    @Test
+    void should_put_the_changes_of_the_driveway_gate_on_the_timeline() {
+        final LocalDateTime opened = LocalDateTime.of(2026, 11, 18, 17, 2, 11);
+        final LocalDateTime closed = LocalDateTime.of(2026, 11, 18, 17, 4, 41);
+        final LocalDateTime openedFromTheScreen = LocalDateTime.of(2026, 11, 18, 19, 0, 1);
+        when(intercomEvents.findInPeriod(FROM, TO)).thenReturn(Flux.empty());
+        when(commands.findInPeriod(FROM, TO)).thenReturn(Flux.just(
+            GateCommandEntity.of(openedFromTheScreen.minusSeconds(1), "SCREEN", null, GateCommandEntity.OPENED)));
+        when(garageChanges.findInPeriod(FROM, TO)).thenReturn(Flux.just(
+            GarageGateChangeEntity.ofDriveway(147, openedFromTheScreen, true, null),
+            GarageGateChangeEntity.ofDriveway(147, closed, false, opened),
+            GarageGateChangeEntity.ofDriveway(147, opened, true, null)));
+
+        service.events(FROM, TO).as(StepVerifier::create)
+            .expectNext(new GateEvent("driveway", openedFromTheScreen, null, null, null, null, null, null, null, null,
+                "open", null))
+            .expectNext(new GateEvent("command", openedFromTheScreen.minusSeconds(1), null, null, null, null, "screen",
+                null, "opened"))
+            .expectNext(new GateEvent("driveway", closed, null, null, null, null, null, null, null, null, "closed", 150L))
+            .expectNext(new GateEvent("driveway", opened, null, null, null, null, null, null, null, null, "open", null))
+            .verifyComplete();
+    }
+
     private static final LocalDateTime FROM = LocalDateTime.of(2026, 11, 18, 0, 0);
     private static final LocalDateTime TO = LocalDateTime.of(2026, 11, 19, 0, 0);
     private static final LocalDateTime RING = LocalDateTime.of(2026, 11, 18, 8, 22, 56);

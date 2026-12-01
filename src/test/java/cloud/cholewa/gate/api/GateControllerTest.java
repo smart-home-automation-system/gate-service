@@ -118,12 +118,12 @@ class GateControllerTest {
     }
 
     //HAS-552: the state of the driveway gate in the words of the garage gates, its sensors by id; a gate without a sensor
-    //leaves all three out
+    //leaves all three out - and HAS-553 whether the sensor answered the last pulse
     @Test
     void should_read_the_state_of_the_gate_from_its_sensor() {
         final LocalDateTime at = LocalDateTime.of(2026, 12, 1, 9, 0);
         when(gateService.read()).thenReturn(Mono.just(new GateReply(
-            new GateReply.Gate(147L, true, true, 1.0, at, GarageState.OPEN, at.minusMinutes(2), List.of(164L)),
+            new GateReply.Gate(147L, true, true, 1.0, at, GarageState.OPEN, at.minusMinutes(2), List.of(164L), true),
             null, null, null)));
 
         webTestClient.get().uri("").exchange()
@@ -131,10 +131,11 @@ class GateControllerTest {
             .expectBody()
             .jsonPath("$.gate.state").isEqualTo("open")
             .jsonPath("$.gate.since").isEqualTo("2026-12-01T08:58:00")
-            .jsonPath("$.gate.sensors[0]").isEqualTo(164);
+            .jsonPath("$.gate.sensors[0]").isEqualTo(164)
+            .jsonPath("$.gate.lastCommandConfirmed").isEqualTo(true);
 
         when(gateService.read()).thenReturn(Mono.just(new GateReply(
-            new GateReply.Gate(147L, true, true, 1.0, at, null, null, null), null, null, null)));
+            new GateReply.Gate(147L, true, true, 1.0, at, null, null, null, null), null, null, null)));
 
         webTestClient.get().uri("").exchange()
             .expectStatus().isOk()
@@ -142,7 +143,8 @@ class GateControllerTest {
             .jsonPath("$.gate.id").isEqualTo(147)
             .jsonPath("$.gate.state").doesNotExist()
             .jsonPath("$.gate.since").doesNotExist()
-            .jsonPath("$.gate.sensors").doesNotExist();
+            .jsonPath("$.gate.sensors").doesNotExist()
+            .jsonPath("$.gate.lastCommandConfirmed").doesNotExist();
     }
 
     private static final LocalDateTime FROM = LocalDateTime.of(2026, 11, 18, 0, 0);

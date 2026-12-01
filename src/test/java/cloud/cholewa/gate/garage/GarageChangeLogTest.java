@@ -3,6 +3,7 @@ package cloud.cholewa.gate.garage;
 import cloud.cholewa.gate.database.GarageGateChangeEntity;
 import cloud.cholewa.gate.database.GarageGateChangeRepository;
 import cloud.cholewa.gate.gate.GarageGate;
+import cloud.cholewa.gate.gate.GateDevice;
 import cloud.cholewa.gate.gate.GateRegistry;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -184,6 +186,24 @@ class GarageChangeLogTest {
         writeAt(35);
 
         verify(repository).save(GarageGateChangeEntity.of(148, house(30), false, house(0)));
+    }
+
+    //HAS-553: the driveway gate that names the sensor gets its row, marked driveway, by the same settle rule
+    @Test
+    void should_write_the_changes_of_the_driveway_gate_once_they_settled() {
+        when(gateRegistry.current()).thenReturn(Optional.of(new GateRegistry.GateState(
+            new GateDevice(147, "Gate", "192.0.2.80", 0, List.of(164L)), 1.0, true, null)));
+
+        flip(164L, true, 0, null);
+        flip(164L, false, 1, START);
+        flip(164L, true, 2, null);
+        writeAt(7);
+        flip(164L, false, 40, START.plusSeconds(2));
+        writeAt(45);
+
+        verify(repository).save(GarageGateChangeEntity.ofDriveway(147, house(2), true, null));
+        verify(repository).save(GarageGateChangeEntity.ofDriveway(147, house(40), false, house(2)));
+        verify(repository, times(2)).save(any());
     }
 
     @Test

@@ -4,6 +4,8 @@ import cloud.cholewa.commons.scheduling.ScheduledPass;
 import cloud.cholewa.gate.database.GarageGateChangeEntity;
 import cloud.cholewa.gate.database.GarageGateChangeRepository;
 import cloud.cholewa.gate.gate.GateRegistry;
+import cloud.cholewa.gate.gate.GateRegistry.GarageGateState;
+import cloud.cholewa.gate.gate.GateRegistry.GateState;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,10 +20,12 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 //The changes of the state of the garage gates in garage_gate_change (HAS-474), for the timeline of GET /events: a sensor
 //that changed its value writes a row for every garage gate that names it, at the time its gateway heard it, a closing
-//with since when the gate had stood open.
+//with since when the gate had stood open. Since HAS-553 also a row for the driveway gate when it names the sensor, marked
+//driveway (V9) - the same settle rule, the openings by the remote controls included.
 //A change is written only once it held for SETTLE: the sensor of a garage gate bounces where the gate leaves or reaches
 //its end (checked on Kate on 2026-11-19 - open, closed, open within 2 s), so the flips that follow each other within
 //SETTLE are one change, written with the last of them, and a bounce that ends where it began writes nothing. The flips
@@ -91,17 +95,17 @@ public class GarageChangeLog {
     //unless a newer flip of the sensor took its place meanwhile
     private void putBack(final long sensorId, final Pending chain) {
         if (pending.putIfAbsent(sensorId, chain) == null) {
-            log.warn("The change of garage sensor {} was cut off by the bound of the pass - written with the next one",
+            log.warn("The change of opening sensor {} was cut off by the bound of the pass - written with the next one",
                 sensorId);
         } else {
-            log.warn("The change of garage sensor {} was cut off by the bound of the pass and a newer flip took its place"
+            log.warn("The change of opening sensor {} was cut off by the bound of the pass and a newer flip took its place"
                 + " - not written", sensorId);
         }
     }
 
     private static boolean isChange(final long sensorId, final Pending chain) {
         if (chain.open() == chain.before()) {
-            log.info("Garage sensor {} bounced back to {} - no change", sensorId, chain.open() ? "open" : "closed");
+            log.info("Opening sensor {} bounced back to {} - no change", sensorId, chain.open() ? "open" : "closed");
             return false;
         }
         return true;
@@ -109,14 +113,25 @@ public class GarageChangeLog {
 
     private Mono<Void> write(final long sensorId, final Pending chain) {
         final LocalDateTime openSince = chain.open() || chain.openedHeard() == null ? null : house(chain.openedHeard());
-        return Flux.fromIterable(gateRegistry.garages())
-            .filter(gate -> gate.gate().sensors().contains(sensorId))
-            .concatMap(gate -> repository.save(GarageGateChangeEntity.of(gate.gate().id(), house(chain.heard()),
-                    chain.open(), openSince))
-                .timeout(WRITE_TIMEOUT))
+        return Flux.fromIterable(rowsOf(sensorId, house(chain.heard()), chain.open(), openSince))
+            .concatMap(row -> repository.save(row).timeout(WRITE_TIMEOUT))
             .then()
             .onErrorResume(failure -> Mono.fromRunnable(() -> log.warn(
-                "The change of garage sensor {} could not be logged: {}", sensorId, failure.toString())));
+                "The change of opening sensor {} could not be logged: {}", sensorId, failure.toString())));
+    }
+
+    //a row for every garage gate that names the sensor and one for the driveway gate when it names it (HAS-553)
+    private List<GarageGateChangeEntity> rowsOf(final long sensorId, final LocalDateTime at, final boolean open,
+                                                final LocalDateTime openSince) {
+        final Stream<GarageGateChangeEntity> garages = gateRegistry.garages().stream()
+            .map(GarageGateState::gate)
+            .filter(gate -> gate.sensors().contains(sensorId))
+            .map(gate -> GarageGateChangeEntity.of(gate.id(), at, open, openSince));
+        final Stream<GarageGateChangeEntity> driveway = gateRegistry.current().stream()
+            .map(GateState::device)
+            .filter(gate -> gate.sensors().contains(sensorId))
+            .map(gate -> GarageGateChangeEntity.ofDriveway(gate.id(), at, open, openSince));
+        return Stream.concat(garages, driveway).toList();
     }
 
     private LocalDateTime house(final Instant instant) {

@@ -6,6 +6,8 @@ import cloud.cholewa.gate.database.GateCommandRepository;
 import cloud.cholewa.gate.database.IntercomEventEntity;
 import cloud.cholewa.gate.database.IntercomEventRepository;
 import cloud.cholewa.gate.error.GateException;
+import cloud.cholewa.gate.garage.GarageSensors;
+import cloud.cholewa.gate.garage.GarageState;
 import cloud.cholewa.gate.intercom.BridgeAvailability;
 import cloud.cholewa.gate.registry.HouseholdProfilesClient;
 import cloud.cholewa.gate.registry.RegistryCallException;
@@ -15,7 +17,10 @@ import org.springframework.web.server.ServerWebInputException;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,6 +35,8 @@ import static org.mockito.Mockito.when;
 class GateServiceTest {
 
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 18, 9, 25);
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-18T08:30:00Z"), ZoneId.of("Europe/Warsaw"));
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 18, 9, 30);
 
     private final HouseholdProfilesClient profiles = mock(HouseholdProfilesClient.class);
     private final GateOpener opener = mock(GateOpener.class);
@@ -37,8 +44,9 @@ class GateServiceTest {
     private final BridgeAvailability bridge = new BridgeAvailability();
     private final IntercomEventRepository events = mock(IntercomEventRepository.class);
     private final GateCommandRepository commands = mock(GateCommandRepository.class);
+    private final GarageSensors garageSensors = mock(GarageSensors.class);
     private final GateService service = new GateService(new HouseholdMembers(profiles), opener, gateRegistry, bridge,
-        events, commands);
+        events, commands, garageSensors, CLOCK);
 
     private static HouseholdProfile profile(final String name) {
         return HouseholdProfile.builder().name(name).build();
@@ -117,7 +125,7 @@ class GateServiceTest {
     @Test
     void should_read_the_gate_the_bridge_the_last_ring_and_the_last_opening() {
         when(gateRegistry.current()).thenReturn(Optional.of(
-            new GateRegistry.GateState(new GateDevice(147, "Gate", "192.0.2.85", 0), 1.0, true, AT)));
+            new GateRegistry.GateState(new GateDevice(147, "Gate", "192.0.2.85", 0, List.of()), 1.0, true, AT)));
         bridge.report("Call-state", "online", AT);
         when(events.findFirstByKindOrderByOccurredAtDesc(IntercomEventEntity.RING))
             .thenReturn(Mono.just(IntercomEventEntity.ring(AT.minusMinutes(3), "10010100000")));
@@ -126,10 +134,31 @@ class GateServiceTest {
 
         service.read().as(StepVerifier::create)
             .assertNext(reply -> assertThat(reply).isEqualTo(new GateReply(
-                new GateReply.Gate(147L, true, true, 1.0, AT),
+                new GateReply.Gate(147L, true, true, 1.0, AT, null, null, null),
                 new GateReply.Bridge(true, AT),
                 new GateReply.Ring(AT.minusMinutes(3), "10010100000"),
                 new GateReply.Opening(AT.minusMinutes(1), "dashboard", "Anna"))))
+            .verifyComplete();
+    }
+
+    //HAS-552: a gate with a sensor tells what it says - open, closed or unknown (since left out), with its sensors
+    @Test
+    void should_read_the_state_of_a_gate_with_its_sensor() {
+        final GateDevice gate = new GateDevice(147, "Gate", "192.0.2.85", 0, List.of(164L));
+        when(gateRegistry.current()).thenReturn(Optional.of(new GateRegistry.GateState(gate, 1.0, true, AT)));
+        when(events.findFirstByKindOrderByOccurredAtDesc(any())).thenReturn(Mono.empty());
+        when(commands.findFirstByOutcomeOrderByAtDesc(any())).thenReturn(Mono.empty());
+        when(garageSensors.stateOf(gate, NOW))
+            .thenReturn(new GarageSensors.GarageReading(GarageState.OPEN, AT.minusMinutes(2), NOW))
+            .thenReturn(new GarageSensors.GarageReading(GarageState.UNKNOWN, null, null));
+
+        service.read().as(StepVerifier::create)
+            .assertNext(reply -> assertThat(reply.gate())
+                .isEqualTo(new GateReply.Gate(147L, true, true, 1.0, AT, GarageState.OPEN, AT.minusMinutes(2), List.of(164L))))
+            .verifyComplete();
+        service.read().as(StepVerifier::create)
+            .assertNext(reply -> assertThat(reply.gate())
+                .isEqualTo(new GateReply.Gate(147L, true, true, 1.0, AT, GarageState.UNKNOWN, null, List.of(164L))))
             .verifyComplete();
     }
 

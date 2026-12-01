@@ -3,13 +3,14 @@
 The driveway gate and the intercom of the house (epic HAS-442): the events of the Hikvision door station at the
 gate, the command of the Shelly that opens the gate, their log and the household told. The scaffold of HAS-446,
 from the scaffold of aircon-service (itself from energy-service and water-service): Spring Boot 4.2.0,
-cholewa-commons 2.0.0, smart-home-sdk 1.26.0 (HAS-513), shelly-client 2.7.0 with its beans on; port 6016 / 8016 locally,
+cholewa-commons 2.0.0, smart-home-sdk 1.29.0 (HAS-552), shelly-client 2.7.0 with its beans on; port 6016 / 8016 locally,
 6200 / 8200 in the cluster, base path `/home/gate`; own database `home-automation-gate`, pool 2, `V1` an empty
 baseline; `database-password` mandatory; scheduling off under `test`; the Deployment `Recreate`, never scaled
 (state in memory will follow). Org-wide rules: `organization-repository/claude/organization.md`.
 
-Versions since HAS-513: Spring Boot 4.2.0, cholewa-commons 2.0.0, smart-home-sdk 1.26.0 (`MemberPermission.AMPLIFIER_UNLOCK` -
-`HouseholdProfile.permissions` is a list of the enum, so a permission the SDK does not know fails the check of a member),
+Versions since HAS-552: Spring Boot 4.2.0, cholewa-commons 2.0.0, smart-home-sdk 1.29.0 (since 1.26.0
+`MemberPermission.AMPLIFIER_UNLOCK` - `HouseholdProfile.permissions` is a list of the enum, so a permission the SDK does not
+know fails the check of a member; since 1.27.0 `HouseholdNotification.devices` reads back as `[]`, built as null),
 shelly-client 2.7.0. Boot 4.2 moved the classic RabbitMQ support to `spring-boot-starter-rabbitmq` and
 `org.springframework.boot.rabbitmq.autoconfigure`; `NotificationRabbitConfig` takes the host and port of the broker from
 `RabbitConnectionDetails` (`getFirstAddress()`), never `RabbitProperties.determineHost` / `determinePort` (deprecated for
@@ -89,9 +90,10 @@ removal). The plugins the Boot parent manages carry no version of their own.
   the 60 s window of the household message**: a second press wakes a panel that went to sleep. Bounded at 5 s, every
   failure a WARN and swallowed - a 503 of amx-service (the Office master or its panel server away) is no alert, and
   amx-service down leaves the ring stored and told as before. The panel shows the doorbell page only - no sound, ever.
-- **The garage gates** (HAS-473, `garage/`): a gate of the registry with `openingSensors` (database-service >= 0.27.0) is
-  a garage gate (`GarageGate`), the driveway gate is the lowest id of the gates without one - `GateRegistry` keeps them
-  apart in one read of `?kind=gate&enabled=true`, each garage gate with the `auto_off` of its relay
+- **The garage gates** (HAS-473, `garage/`): a gate of the room `garage` with `openingSensors` (database-service >= 0.27.0)
+  is a garage gate (`GarageGate`), the driveway gate is the lowest id of the gates of another room, with or without
+  sensors (HAS-552; a gate of the garage without a sensor is neither) - `GateRegistry` keeps them apart in one read of
+  `?kind=gate&enabled=true`, each garage gate with the `auto_off` of its relay
   (`GarageGateState`). **The registry holds 148 Kate and 149 Kris**, registered disabled in HAS-471 and switched on
   after the deploy of 0.6.0. **`GarageSensors` is the copy of `WindowSensors` of blinds-service** (HAS-290, HAS-420 -
   the third with heating-service, kept by the rule of three copies): the sensors the garage gates name and the BTHome
@@ -108,6 +110,13 @@ removal). The plugins the Boot parent manages carry no version of their own.
   (HAS-454, `GarageAlertService`): the episodes of `garage_gate_alert` not closed, the newest first, `kind` in the words of
   the dashboard (cold, empty house, long), `level` alarm or warning (long), the name of the gate from the registry - wire
   contract for the gate page of the dashboard.
+- **The state of the driveway gate** (HAS-552, epic HAS-548): `GateDevice` carries the `openingSensors` of the driveway gate
+  (164 `Driveway gate`, the BLU sensor on the BTHome gateway 163 `Gate relay`, `bthomesensor:201`), and `GarageSensors`
+  reads them with those of the garage gates - the same gateways, topics, `garage_sensor_reading` and silence bound;
+  `GET /` adds `gate.state`, `since` and `sensors`, all left out for a gate without a sensor (missing is never closed). The
+  availability monitor tells it not known after 5 min as a garage gate (item `driveway:<id>`). Its changes are not
+  written yet (`GarageChangeLog` writes for garage gates only - the history is HAS-553), and nothing is told to the
+  household (HAS-554). `POST /open`, the screen and the panels are unchanged.
 - **The pulse of a garage gate and its history** (HAS-474, `garage/GaragePulser`, `GarageChangeLog`): `POST
   /garage/{id}/pulse?source=dashboard&member=` - the member checked by `HouseholdMembers` (shared with `POST /open` since),
   one `relay(address, channel, true)`, never retried, **no repeat window** (owner, 2026-11-18: a second press stops the
@@ -145,9 +154,9 @@ removal). The plugins the Boot parent manages carry no version of their own.
   `availability` topic alone (`BridgeAvailability`, offline - its word or the last will of the broker; **no silence of the
   bridge is judged** - owner 2026-11-19: it publishes nothing while nothing happens at the gate since the motion
   detection of the station is off; a bridge down before a start is not known until it says something), a Shelly not
-  answering, a relay with `auto_off` 0 (no bound - at once), a garage gate `UNKNOWN`; each but the relay after
-  `gate.monitor.offline-after` (5 min). `gate_availability_alert` (V7, by `item` - `bridge`, `shelly:<id>`,
-  `auto-off:<id>`, `garage:<id>`): a row is written when the alert is due and marked `told` once the broker took it, so
+  answering, a relay with `auto_off` 0 (no bound - at once), a garage gate `UNKNOWN`, the driveway gate with a sensor
+  `UNKNOWN` (HAS-552); each but the relay after `gate.monitor.offline-after` (5 min). `gate_availability_alert` (V7, by
+  `item` - `bridge`, `shelly:<id>`, `auto-off:<id>`, `garage:<id>`, `driveway:<id>`): a row is written when the alert is due and marked `told` once the broker took it, so
   an alert that never got through is tried again every pass and still announced with the return; one alert, one
   reminder (`reminder-every`, 1 h) and one return a pass on the technical channel, naming everything, no SMS (the
   shape of the monitor of aircon-service). The relay and the garage gate are out since this monitor first saw them so

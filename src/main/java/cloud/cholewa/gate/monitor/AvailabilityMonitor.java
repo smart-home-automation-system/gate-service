@@ -31,6 +31,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -41,7 +42,8 @@ import java.util.stream.Stream;
 //door station by its availability topic (offline - its own word or the last will the broker publishes for it; owner
 //2026-11-19: no silence of the bridge is judged, it publishes nothing while nothing happens at the gate), the Shelly of
 //every gate not answering, a relay that does not switch itself off (auto_off 0 - at once), a garage gate not known
-//(its sensors not confirmed by their BTHome gateway for gate.garage.gateway-silent-after) - and what is due goes to the
+//(its sensors not confirmed by their BTHome gateway for gate.garage.gateway-silent-after), and since HAS-552 the driveway
+//gate with sensors not known the same way - and what is due goes to the
 //technical channel through NotificationPublisher: one return, one alert and one reminder a pass at most, each naming
 //everything, no SMS. A row is written when the alert is due and marked told once the broker took it, so an alert that
 //never got through is tried again with the next pass and announced with the return all the same. A publish neither fails
@@ -58,6 +60,7 @@ public class AvailabilityMonitor {
     private static final String SHELLY = "shelly:";
     private static final String AUTO_OFF = "auto-off:";
     private static final String GARAGE = "garage:";
+    private static final String DRIVEWAY = "driveway:";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final GateRegistry gateRegistry;
@@ -109,6 +112,7 @@ public class AvailabilityMonitor {
             final String name = nameOf(gate.device());
             watched.add(shelly(gate.device().id(), name));
             watched.add(autoOff(gate.device().id(), name, gate.reachable() && !gate.safe(), gate.reachable(), now));
+            drivewaySensors(gate.device(), name, now).ifPresent(watched::add);
         });
         gateRegistry.garages().forEach(garage -> {
             final String name = nameOf(garage.gate());
@@ -119,6 +123,18 @@ public class AvailabilityMonitor {
             watched.add(new Watched(item, name, seen(item, unknown, now), true, properties.offlineAfter()));
         });
         return watched;
+    }
+
+    //the sensors of the driveway gate (HAS-552), judged as those of a garage gate; a gate without one is not watched, and
+    //what was seen of a sensor it no longer names is forgotten - one named again starts anew
+    private Optional<Watched> drivewaySensors(final GateDevice gate, final String name, final LocalDateTime now) {
+        final String item = DRIVEWAY + gate.id();
+        if (gate.sensors().isEmpty()) {
+            seenSince.remove(item);
+            return Optional.empty();
+        }
+        final boolean unknown = garageSensors.stateOf(gate, now).state() == GarageState.UNKNOWN;
+        return Optional.of(new Watched(item, name, seen(item, unknown, now), true, properties.offlineAfter()));
     }
 
     private static String nameOf(final GateDevice gate) {

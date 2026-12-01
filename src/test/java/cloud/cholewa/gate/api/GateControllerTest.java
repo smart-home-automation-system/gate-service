@@ -5,6 +5,7 @@ import cloud.cholewa.gate.api.model.GateReply;
 import cloud.cholewa.gate.config.ExceptionHandlerConfig;
 import cloud.cholewa.gate.error.GateException;
 import cloud.cholewa.gate.events.GateEventService;
+import cloud.cholewa.gate.garage.GarageState;
 import cloud.cholewa.gate.gate.GateService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -22,6 +23,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -113,6 +115,34 @@ class GateControllerTest {
             .jsonPath("$.lastRing.at").isEqualTo("2026-11-18T08:59:00")
             .jsonPath("$.lastRing.button").doesNotExist()
             .jsonPath("$.lastOpening").doesNotExist();
+    }
+
+    //HAS-552: the state of the driveway gate in the words of the garage gates, its sensors by id; a gate without a sensor
+    //leaves all three out
+    @Test
+    void should_read_the_state_of_the_gate_from_its_sensor() {
+        final LocalDateTime at = LocalDateTime.of(2026, 12, 1, 9, 0);
+        when(gateService.read()).thenReturn(Mono.just(new GateReply(
+            new GateReply.Gate(147L, true, true, 1.0, at, GarageState.OPEN, at.minusMinutes(2), List.of(164L)),
+            null, null, null)));
+
+        webTestClient.get().uri("").exchange()
+            .expectStatus().isOk()
+            .expectBody()
+            .jsonPath("$.gate.state").isEqualTo("open")
+            .jsonPath("$.gate.since").isEqualTo("2026-12-01T08:58:00")
+            .jsonPath("$.gate.sensors[0]").isEqualTo(164);
+
+        when(gateService.read()).thenReturn(Mono.just(new GateReply(
+            new GateReply.Gate(147L, true, true, 1.0, at, null, null, null), null, null, null)));
+
+        webTestClient.get().uri("").exchange()
+            .expectStatus().isOk()
+            .expectBody()
+            .jsonPath("$.gate.id").isEqualTo(147)
+            .jsonPath("$.gate.state").doesNotExist()
+            .jsonPath("$.gate.since").doesNotExist()
+            .jsonPath("$.gate.sensors").doesNotExist();
     }
 
     private static final LocalDateTime FROM = LocalDateTime.of(2026, 11, 18, 0, 0);

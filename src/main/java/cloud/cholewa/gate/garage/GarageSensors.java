@@ -2,6 +2,7 @@ package cloud.cholewa.gate.garage;
 
 import cloud.cholewa.gate.config.GarageProperties;
 import cloud.cholewa.gate.gate.GarageGate;
+import cloud.cholewa.gate.gate.GateDevice;
 import cloud.cholewa.gate.gate.GateRegistry;
 import cloud.cholewa.gate.registry.DeviceRegistryClient;
 import cloud.cholewa.home.model.SmartDevice;
@@ -32,9 +33,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-//The sensors of the garage gates (HAS-473): Shelly BLU Door/Window sensors adopted by BTHome gateways, each a device of
-//the kind opening sensor in the registry, named in the openingSensors of its garage gate. The copy of WindowSensors of
+//The sensors of the garage gates (HAS-473) and, since HAS-552, of the driveway gate: Shelly BLU Door/Window sensors
+//adopted by BTHome gateways, each a device of the kind opening sensor in the registry, named in the openingSensors of its
+//gate. The copy of WindowSensors of
 //blinds-service (HAS-290, HAS-420), the third with heating-service, kept by the rule of three copies.
 //Which bthomesensor component of which gateway is the window object of which sensor is read from the gateways
 //themselves, every five minutes, with the state each one holds. Between two reads the state comes from the status
@@ -63,7 +66,7 @@ public class GarageSensors {
     private final GarageChangeLog changeLog;
     private final Clock clock;
 
-    //the opening sensors the garage gates name, by their id, as last read
+    //the opening sensors the gates name, by their id, as last read
     private final AtomicReference<Map<Long, Sensor>> sensors = new AtomicReference<>(Map.of());
     //the BTHome gateways of the registry, as last read
     private final AtomicReference<List<Gateway>> gateways = new AtomicReference<>(List.of());
@@ -172,9 +175,11 @@ public class GarageSensors {
     private record SensorsAndGateways(Set<Long> names, List<SmartDevice> sensors, List<SmartDevice> gateways) {
     }
 
+    //the sensors of the garage gates and, since HAS-552, of the driveway gate
     private Set<Long> namedByTheGates() {
-        return gateRegistry.garages().stream()
-            .flatMap(state -> state.gate().sensors().stream())
+        return Stream.concat(
+                gateRegistry.garages().stream().flatMap(state -> state.gate().sensors().stream()),
+                gateRegistry.current().stream().flatMap(state -> state.device().sensors().stream()))
             .collect(Collectors.toUnmodifiableSet());
     }
 
@@ -309,7 +314,7 @@ public class GarageSensors {
     private Reading next(final long sensor, final Reading held, final boolean open, final Instant updatedAt,
                          final LocalDateTime now) {
         if (held == null || !Boolean.valueOf(open).equals(held.open())) {
-            log.info("Garage sensor {} ({}): {}", sensor, nameOf(sensor), word(open));
+            log.info("Opening sensor {} ({}): {}", sensor, nameOf(sensor), word(open));
         }
         return new Reading(open, updatedAt, now);
     }
@@ -324,7 +329,7 @@ public class GarageSensors {
     private void tellOlder(final String gateway, final long sensor, final boolean open, final Instant updatedAt,
                            final Reading held) {
         if (olderTold.add(sensor)) {
-            log.info("Garage sensor {} ({}): gateway {} gave {} heard at {}, older than the kept {} heard at {} - the kept "
+            log.info("Opening sensor {} ({}): gateway {} gave {} heard at {}, older than the kept {} heard at {} - the kept "
                 + "one stays", sensor, nameOf(sensor), gateway, word(open), heardAt(updatedAt), word(held.open()),
                 heardAt(held.updatedAt()));
         }
@@ -352,11 +357,21 @@ public class GarageSensors {
         return stateOf(gate, now());
     }
 
+    public GarageReading stateOf(final GarageGate gate, final LocalDateTime now) {
+        return stateOf(gate.sensors(), now);
+    }
+
+    //the driveway gate (HAS-552), judged by its sensors as a garage gate is - asked only for a gate that names one: with
+    //none every sensor would be closed
+    public GarageReading stateOf(final GateDevice gate, final LocalDateTime now) {
+        return stateOf(gate.sensors(), now);
+    }
+
     //open when one sensor is open (since the earliest of those heard open), not known when one is not known, closed when
     //every one is closed (since the last of them heard closed)
-    public GarageReading stateOf(final GarageGate gate, final LocalDateTime now) {
+    private GarageReading stateOf(final List<Long> gateSensors, final LocalDateTime now) {
         final LocalDateTime oldest = now.minus(properties.gatewaySilentAfter());
-        final List<Reading> known = gate.sensors().stream()
+        final List<Reading> known = gateSensors.stream()
             .map(readings::get)
             .toList();
         final boolean unknown = known.stream().anyMatch(reading -> reading == null || reading.open() == null

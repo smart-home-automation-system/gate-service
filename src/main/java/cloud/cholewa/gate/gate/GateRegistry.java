@@ -2,6 +2,7 @@ package cloud.cholewa.gate.gate;
 
 import cloud.cholewa.commons.scheduling.ScheduledPass;
 import cloud.cholewa.gate.registry.DeviceRegistryClient;
+import cloud.cholewa.home.model.RoomName;
 import cloud.cholewa.home.model.SmartDevice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,9 +25,10 @@ import java.util.concurrent.atomic.AtomicReference;
 //device makes it unreachable and its auto_off not known - so not safe to command. Until the first read nothing is
 //known. The registry holds one gate; with more, the lowest id is driven and the rest named in a WARN. The door station
 //(the kind intercom, HAS-452) is read in the same pass, on its own: its id and name are the subject of a ring told to the
-//household; a failed read keeps the one read before, the lowest id of more is taken. A gate with openingSensors is a garage
-//gate (HAS-473): the driveway gate is the lowest id of the gates without one, the garage gates are kept apart with the
-//auto_off of each relay - one read of the gates for both
+//household; a failed read keeps the one read before, the lowest id of more is taken. A gate of the garage with openingSensors
+//is a garage gate (HAS-473): the driveway gate is the lowest id of the gates of another room, with or without sensors
+//(HAS-552 - its sensors give it a state), the garage gates are kept apart with the auto_off of each relay - one read of the
+//gates for both. A gate of the garage without a sensor is neither
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -98,9 +100,9 @@ public class GateRegistry {
                 "The gates of the registry could not be read, the last ones are kept: {}", failure.toString())));
     }
 
-    //the driveway gate: a gate without a sensor (HAS-473 - one with sensors is a garage gate)
+    //the driveway gate: a gate of a room other than the garage, with or without sensors (HAS-552)
     private Mono<Void> refreshDriveway(final List<SmartDevice> devices) {
-        return Mono.just(chosen(devices.stream().filter(device -> !GarageGate.isGarage(device)).toList()))
+        return Mono.just(chosen(devices.stream().filter(device -> device.getRoom() != RoomName.GARAGE).toList()))
             .flatMap(gate -> gate.map(this::check).orElseGet(() -> Mono.fromRunnable(this::forget)));
     }
 
@@ -176,8 +178,8 @@ public class GateRegistry {
                 read.device().id(), read.autoOff());
         }
         if (before == null || !before.device().equals(read.device())) {
-            log.info("The gate of the registry: {} at {} channel {}, auto_off {}", read.device().id(),
-                read.device().address(), read.device().channel(), read.autoOff());
+            log.info("The gate of the registry: {} at {} channel {}, auto_off {}, sensors {}", read.device().id(),
+                read.device().address(), read.device().channel(), read.autoOff(), read.device().sensors());
         }
     }
 

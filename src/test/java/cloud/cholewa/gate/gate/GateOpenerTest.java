@@ -39,7 +39,7 @@ class GateOpenerTest {
 
     private static final ZoneId HOUSE = ZoneId.of("Europe/Warsaw");
     private static final Instant START = Instant.parse("2026-11-18T08:00:00Z");
-    private static final GateDevice GATE = new GateDevice(147L, "Gate", "192.0.2.85", 0);
+    private static final GateDevice GATE = new GateDevice(147L, "Gate", "192.0.2.85", 0, List.of());
     private static final GateRegistry.GateState SAFE =
         new GateRegistry.GateState(GATE, 1.0, true, LocalDateTime.of(2026, 11, 18, 8, 55));
     private static final GateProperties PROPERTIES = new GateProperties(List.of("10010110001"),

@@ -41,7 +41,7 @@ class HouseholdNotifierTest {
     private static final Instant RING = Instant.parse("2026-11-18T07:22:56Z");
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 18, 8, 22, 56);
     private static final IntercomDevice STATION = new IntercomDevice(146L, "Intercom");
-    private static final GateDevice GATE = new GateDevice(147L, "Gate", "192.0.2.85", 0);
+    private static final GateDevice GATE = new GateDevice(147L, "Gate", "192.0.2.85", 0, List.of());
 
     private final NotificationPublisher publisher = mock(NotificationPublisher.class);
     private final GateRegistry gateRegistry = mock(GateRegistry.class);
@@ -71,6 +71,8 @@ class HouseholdNotifierTest {
         when(publisher.publishHousehold(any())).thenReturn(Mono.empty());
     }
 
+    //smart-home-sdk >= 1.27.0: a notification read back has devices [] (the default of the field), one built has null - the
+    //expected ones are built with the empty list
     private List<HouseholdNotification> published(final int times) {
         final ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(publisher, times(times)).publishHousehold(json.capture());
@@ -83,7 +85,7 @@ class HouseholdNotifierTest {
     void should_tell_a_ring_with_the_door_station_and_the_gate_page() {
         notifier.doorbell(AT).as(StepVerifier::create).verifyComplete();
 
-        assertThat(published(1)).containsExactly(HouseholdNotification.builder()
+        assertThat(published(1)).containsExactly(HouseholdNotification.builder().devices(List.of())
             .event(HouseholdEvent.DOORBELL_RINGING).subject("Intercom").deviceId(146L).occurredAt(AT).reminder(0)
             .acknowledgePath("/gate").build());
     }
@@ -133,9 +135,9 @@ class HouseholdNotifierTest {
         notifier.gateOpened(GATE, GateOpenSource.SCREEN, null, AT).as(StepVerifier::create).verifyComplete();
 
         assertThat(published(2)).containsExactly(
-            HouseholdNotification.builder().event(HouseholdEvent.GATE_OPENED).subject("Gate").deviceId(147L)
+            HouseholdNotification.builder().devices(List.of()).event(HouseholdEvent.GATE_OPENED).subject("Gate").deviceId(147L)
                 .occurredAt(AT).reminder(0).source(GateOpenSource.DASHBOARD).member("Anna").build(),
-            HouseholdNotification.builder().event(HouseholdEvent.GATE_OPENED).subject("Gate").deviceId(147L)
+            HouseholdNotification.builder().devices(List.of()).event(HouseholdEvent.GATE_OPENED).subject("Gate").deviceId(147L)
                 .occurredAt(AT).reminder(0).source(GateOpenSource.SCREEN).build());
     }
 
@@ -147,7 +149,7 @@ class HouseholdNotifierTest {
         notifier.garageGate(HouseholdEvent.GARAGE_GATE_OPEN_COLD, kate, AT.minusMinutes(15), 1, 7.5, AT)
             .as(StepVerifier::create).expectNext(true).verifyComplete();
 
-        assertThat(published(1)).containsExactly(HouseholdNotification.builder()
+        assertThat(published(1)).containsExactly(HouseholdNotification.builder().devices(List.of())
             .event(HouseholdEvent.GARAGE_GATE_OPEN_COLD).subject("Kate").deviceId(148L).occurredAt(AT).reminder(1)
             .openSince(AT.minusMinutes(15)).temperature(7.5).acknowledgePath("/gate").build());
 

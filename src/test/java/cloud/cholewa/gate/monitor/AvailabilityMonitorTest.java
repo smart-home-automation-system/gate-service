@@ -47,7 +47,7 @@ class AvailabilityMonitorTest {
 
     private static final ZoneId HOUSE = ZoneId.of("Europe/Warsaw");
     private static final Instant START = Instant.parse("2026-11-19T09:00:00Z");
-    private static final GateDevice DRIVEWAY = new GateDevice(147, "Gate", "192.0.2.47", 0);
+    private static final GateDevice DRIVEWAY = new GateDevice(147, "Gate", "192.0.2.47", 0, List.of());
     private static final GarageGate KATE = new GarageGate(148, "Kate", "192.0.2.79", 0, List.of(69L));
 
     private final GateRegistry gateRegistry = mock(GateRegistry.class);
@@ -218,6 +218,37 @@ class AvailabilityMonitorTest {
 
         assertThat(told).containsExactly("alert: Gate service - out: the garage gate Kate (148) not known, its opening "
             + "sensors not confirmed by their gateway since 2026-11-19 10:00 (5 min).");
+    }
+
+    //HAS-552: the driveway gate with a sensor not known is told and returned like a garage gate; one without a sensor is
+    //never asked
+    @Test
+    void should_tell_the_driveway_gate_with_its_sensor_not_known_and_its_return() {
+        final GateDevice withSensor = new GateDevice(147, "Gate", "192.0.2.47", 0, List.of(164L));
+        when(gateRegistry.current()).thenReturn(Optional.of(new GateState(withSensor, 1.0, true, null)));
+        when(garageSensors.stateOf(any(GateDevice.class), any(LocalDateTime.class)))
+            .thenReturn(new GarageReading(GarageState.UNKNOWN, null, null));
+
+        passAt(0);
+        passAt(4);
+        assertThat(told).isEmpty();
+        passAt(5);
+        when(garageSensors.stateOf(any(GateDevice.class), any(LocalDateTime.class)))
+            .thenReturn(new GarageReading(GarageState.CLOSED, house(6), house(6)));
+        passAt(6);
+
+        assertThat(told).containsExactly(
+            "alert: Gate service - out: the gate Gate (147) not known, its opening sensors not confirmed by their gateway "
+                + "since 2026-11-19 10:00 (5 min).",
+            "info: Gate service - back: the gate Gate (147) - not known, its opening sensors not confirmed by their "
+                + "gateway from 2026-11-19 10:00 to 2026-11-19 10:06 (6 min).");
+    }
+
+    @Test
+    void should_never_ask_the_sensors_of_a_driveway_gate_without_one() {
+        passAt(0);
+
+        verify(garageSensors, never()).stateOf(any(GateDevice.class), any(LocalDateTime.class));
     }
 
     //before the gates are read every Shelly would look removed and its alert be forgotten

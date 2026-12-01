@@ -1,8 +1,10 @@
 package cloud.cholewa.gate.api.model;
 
+import cloud.cholewa.gate.garage.GarageState;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 //GET /home/gate (HAS-449): the gate, the bridge of the door station, the last ring and the last opening. A part or a field
 //not known is left out, never defaulted - a gate the registry was never read for, a bridge that said nothing since the
@@ -11,9 +13,12 @@ import java.time.LocalDateTime;
 public record GateReply(Gate gate, Bridge bridge, Ring lastRing, Opening lastOpening) {
 
     //the Shelly of the gate: its registry id, whether its last read answered, whether its relay switches itself off (only
-    //then is it commanded), and when it was read
+    //then is it commanded), and when it was read. Since HAS-552 what its opening sensors say - state open, closed or
+    //unknown, since when its gateway heard the reading that decides it (left out when not known) and the registry ids of
+    //the sensors; all three left out for a gate without a sensor - missing is never closed
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Gate(Long id, Boolean reachable, Boolean safe, Double autoOffSeconds, LocalDateTime checkedAt) {
+    public record Gate(Long id, Boolean reachable, Boolean safe, Double autoOffSeconds, LocalDateTime checkedAt,
+                       GarageState state, LocalDateTime since, List<Long> sensors) {
     }
 
     //the last availability the bridge published and when it was heard

@@ -3,6 +3,7 @@ package cloud.cholewa.gate.gate;
 import cloud.cholewa.gate.registry.DeviceRegistryClient;
 import cloud.cholewa.gate.registry.RegistryCallException;
 import cloud.cholewa.home.model.DeviceKind;
+import cloud.cholewa.home.model.RoomName;
 import cloud.cholewa.home.model.ShellyBinding;
 import cloud.cholewa.home.model.SmartDevice;
 import org.junit.jupiter.api.Test;
@@ -31,13 +32,13 @@ class GateRegistryTest {
     private final GateRegistry registry = new GateRegistry(registryClient, settingsClient, CLOCK);
 
     private static SmartDevice gate(final long id, final String address, final Integer channel) {
-        return SmartDevice.builder().id(id).name("Gate").kind(DeviceKind.GATE).enabled(true)
+        return SmartDevice.builder().id(id).name("Gate").room(RoomName.GARDEN).kind(DeviceKind.GATE).enabled(true)
             .shelly(ShellyBinding.builder().address(address).generation(1).channel(channel).build()).build();
     }
 
     private static SmartDevice garage(final long id, final String name, final String address, final long sensor,
                                       final boolean enabled) {
-        return SmartDevice.builder().id(id).name(name).kind(DeviceKind.GATE).enabled(enabled)
+        return SmartDevice.builder().id(id).name(name).room(RoomName.GARAGE).kind(DeviceKind.GATE).enabled(enabled)
             .shelly(ShellyBinding.builder().address(address).generation(1).channel(0).build())
             .openingSensors(List.of(sensor)).build();
     }
@@ -79,7 +80,7 @@ class GateRegistryTest {
         registry.refreshOnce().as(StepVerifier::create).verifyComplete();
 
         assertThat(registry.current()).contains(
-            new GateRegistry.GateState(new GateDevice(147, "Gate", "192.0.2.85", 0), 1.0, true, NOW));
+            new GateRegistry.GateState(new GateDevice(147, "Gate", "192.0.2.85", 0, List.of()), 1.0, true, NOW));
         assertThat(registry.current().orElseThrow().safe()).isTrue();
     }
 
@@ -134,7 +135,24 @@ class GateRegistryTest {
         assertThat(registry.current()).isEmpty();
     }
 
-    //HAS-473: a gate with sensors is a garage gate - kept apart with the auto_off of its relay, never the driveway gate,
+    //HAS-552: the driveway gate with its sensor stays the driveway gate - the sensor ids carried, never a garage gate; a
+    //gate of the garage without a sensor is neither
+    @Test
+    void should_keep_the_driveway_gate_with_its_sensor() {
+        when(registryClient.getGates()).thenReturn(Mono.just(List.of(
+            gate(147, "192.0.2.85", 0).openingSensors(List.of(164L)),
+            garage(148, "Kate", "192.0.2.79", 69L, true),
+            garage(130, "Bare", "192.0.2.31", 71L, true).openingSensors(List.of()))));
+        when(settingsClient.autoOff(anyString(), anyInt())).thenReturn(Mono.just(1.0));
+
+        registry.refreshOnce().as(StepVerifier::create).verifyComplete();
+
+        assertThat(registry.current()).map(GateRegistry.GateState::device)
+            .contains(new GateDevice(147, "Gate", "192.0.2.85", 0, List.of(164L)));
+        assertThat(registry.garages()).extracting(state -> state.gate().id()).containsExactly(148L);
+    }
+
+    //HAS-473: a gate of the garage with sensors is a garage gate - kept apart with the auto_off of its relay, never the driveway gate,
     //however low its id; a switched-off one is not kept
     @Test
     void should_keep_the_garage_gates_apart_from_the_driveway_gate() {

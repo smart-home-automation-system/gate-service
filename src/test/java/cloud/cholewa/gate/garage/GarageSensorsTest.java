@@ -2,6 +2,7 @@ package cloud.cholewa.gate.garage;
 
 import cloud.cholewa.gate.config.GarageProperties;
 import cloud.cholewa.gate.gate.GarageGate;
+import cloud.cholewa.gate.gate.GateDevice;
 import cloud.cholewa.gate.gate.GateRegistry;
 import cloud.cholewa.gate.registry.DeviceRegistryClient;
 import cloud.cholewa.gate.registry.RegistryCallException;
@@ -26,6 +27,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -238,6 +240,30 @@ class GarageSensorsTest {
         gatewayHolds(window(202, KATE, true, START.minusSeconds(7200)));
         sensors.refresh().as(StepVerifier::create).verifyComplete();
         //the older open of the restarted gateway loses to the restored closed
+        assertThat(sensors.stateOf(KATE_GATE).state()).isEqualTo(GarageState.CLOSED);
+    }
+
+    //HAS-552: the sensor of the driveway gate is read like those of the garage gates - from its gateway, then from the
+    //status topic - and stored; its gate judged the same way
+    @Test
+    void should_read_the_sensor_of_the_driveway_gate() {
+        final String driveway = "60:d1:d8:c1:74:e9";
+        final GateDevice gate = new GateDevice(147, "Gate", "192.0.2.85", 0, List.of(164L));
+        when(gateRegistry.current()).thenReturn(Optional.of(new GateRegistry.GateState(gate, 1.0, true, null)));
+        when(registryClient.getOpeningSensors()).thenReturn(Mono.just(List.of(sensor(69, KATE), sensor(164, driveway))));
+        gatewayHolds(window(202, KATE, false, START), window(201, driveway, false, START.minusSeconds(600)));
+
+        sensors.refresh().as(StepVerifier::create).verifyComplete();
+
+        assertThat(sensors.stateOf(gate, house(START))).isEqualTo(
+            new GarageSensors.GarageReading(GarageState.CLOSED, house(START.minusSeconds(600)), house(START)));
+        verify(store).retain(Set.of(69L, 164L));
+        now.set(START.plusSeconds(30));
+
+        sensors.observe(GATEWAY, 201, status(201, true, START.plusSeconds(29))).as(StepVerifier::create).verifyComplete();
+
+        assertThat(sensors.stateOf(gate, house(START.plusSeconds(30)))).isEqualTo(
+            new GarageSensors.GarageReading(GarageState.OPEN, house(START.plusSeconds(29)), house(START.plusSeconds(30))));
         assertThat(sensors.stateOf(KATE_GATE).state()).isEqualTo(GarageState.CLOSED);
     }
 

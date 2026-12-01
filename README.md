@@ -52,8 +52,9 @@ opens the gate, their log and the household told.
   (`POST /home/amx/panel/doorbell`) to wake the AMX panel at the door and show its doorbell page, without a sound. Bounded
   at 5 s; a failure (amx-service, the Office master or its panel server away) is a line in the log, and the ring is
   stored and told all the same.
-- **The garage gates** (HAS-473): a gate of the registry with `openingSensors` is a garage gate - the driveway gate
-  is the one without. The state of each is read from the Shelly BLU Door/Window sensor on it, through the BTHome
+- **The garage gates** (HAS-473): a gate of the room `garage` with `openingSensors` is a garage gate - the driveway gate
+  is the lowest id of the gates of another room, with or without sensors (HAS-552: its own BLU sensor gives it a state,
+  read the same way). The state of each is read from the Shelly BLU Door/Window sensor on it, through the BTHome
   gateway that hears it (`Shelly.GetComponents` every 5 min and the `bthomesensor` status topics between): open,
   closed, or not known when the sensor never reported or its gateway has been silent for 30 min
   (`gate.garage.gateway-silent-after`) - a BLU sensor sends only when it changes. The last reading of each sensor is
@@ -70,7 +71,8 @@ opens the gate, their log and the household told.
   the door station saying offline for 5 min (its `availability` topic - the bridge publishes nothing while nothing happens
   at the gate, so its silence is never judged), the Shelly of a gate (the driveway gate and the garage gates) not
   answering its `/status` for 5 min, a relay that does not switch itself off (`auto_off` 0 - at once, the gate is not
-  commanded), a garage gate not known for 5 min (its sensors not confirmed by their gateway). One message a pass names
+  commanded), a garage gate - or since HAS-552 the driveway gate with a sensor - not known for 5 min (its sensors not
+  confirmed by their gateway). One message a pass names
   everything that is out, a reminder every hour, an info on the return - also for an alert that never got through.
   The alerts are kept in `gate_availability_alert`; `gate.monitor.offline-after` / `reminder-every`.
 
@@ -81,7 +83,7 @@ Base path `/home/gate`, routed by the gateway since 0.12.0 (HAS-447) - by path, 
 | Method | Path | What it does |
 |---|---|---|
 | `POST` | `/open?source=dashboard&member=<name>`, `/open?source=panel` | Opens the gate for a member of the household (checked against the profiles of database-service, any case; `400` without one), or for the entrance panel at the door without a member (since HAS-483 - stored and told as `panel`). `204` once the Shelly took the command; `400 UNKNOWN_MEMBER`, `409 OPEN_TOO_SOON` (within 15 s of the last command), `502 DEVICE_FAILED` (it may have moved all the same), `503 GATE_UNAVAILABLE` (no gate, or a relay that does not switch itself off), `502 REGISTRY_UNAVAILABLE` (the profiles could not be read). No question asked - as the button of the indoor screen. |
-| `GET` | `/` | The gate (`gate`: id, reachable, safe, `autoOffSeconds`, `checkedAt`), the bridge (`bridge`: online, at), the last ring (`lastRing`: at, button) and the last opening (`lastOpening`: at, source, member). A part not known is left out. |
+| `GET` | `/` | The gate (`gate`: id, reachable, safe, `autoOffSeconds`, `checkedAt`; since HAS-552 `state` open / closed / unknown, `since` and `sensors` - the registry ids of its opening sensors - all three left out for a gate without a sensor), the bridge (`bridge`: online, at), the last ring (`lastRing`: at, button) and the last opening (`lastOpening`: at, source, member). A part not known is left out. |
 | `GET` | `/garage` | The garage gates (HAS-473), by id: `id`, `name`, `state` (`open` / `closed` / `unknown`), `since` (when the gateway heard the reading that decides it), `confirmedAt` (when a gateway last stood for its sensors), `reachable` and `safe` of its Shelly. A field not known is left out; an empty list before the first read of the registry. |
 | `GET` | `/garage/{id}` | One garage gate; `404 NOT_FOUND_GATE` for an id that is no garage gate. Since HAS-474 also `lastCommandConfirmed` - whether its sensor answered the last pulse: `false` after 60 s without a change, left out with no pulse, while it is checked or when a second pulse cancelled the check. |
 | `GET` | `/garage/alerts` | The open alarms and warnings of the garage gates (HAS-454), the newest first: `gate` (registry id), `name` (left out when the registry no longer knows the gate), `kind` cold / empty house / long, `level` alarm / warning, `openSince`, `raisedAt` (the first message), `reminders` (0-10). An episode ends when its gate closes or its condition is gone. |

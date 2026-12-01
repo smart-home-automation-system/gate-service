@@ -17,6 +17,7 @@ import reactor.test.StepVerifier;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 //garage_gate_change of V6 (HAS-474) in a PostgreSQL in Docker: the changes of a period newest first, from included and
 //to not; an opening carries no since; the nightly delete. Without a Docker the test fails
@@ -76,10 +77,24 @@ class GarageGateChangeRepositoryTest {
     //an opening has no since, by the model and by the check of the table
     @Test
     void should_keep_no_since_on_an_opening() {
-        repository.save(new GarageGateChangeEntity(null, 148L, OPENED, true, OPENED.minusHours(1)))
+        repository.save(new GarageGateChangeEntity(null, 148L, OPENED, true, OPENED.minusHours(1), false))
             .as(StepVerifier::create)
             .expectErrorSatisfies(error -> assertThat(error).hasMessageContaining("garage_gate_change_open_since"))
             .verify();
         assertThat(GarageGateChangeEntity.of(148, OPENED, true, OPENED.minusHours(1)).openSince()).isNull();
+    }
+
+    //HAS-553 (V9): a change of the driveway gate is stored as one, a garage gate's as not
+    @Test
+    void should_keep_the_changes_of_the_driveway_gate_apart() {
+        repository.save(GarageGateChangeEntity.of(148, OPENED, true, null))
+            .then(repository.save(GarageGateChangeEntity.ofDriveway(147, CLOSED, false, OPENED)))
+            .thenMany(repository.findInPeriod(OPENED, CLOSED.plusSeconds(1)))
+            .collectList()
+            .as(StepVerifier::create)
+            .assertNext(changes -> assertThat(changes)
+                .extracting(GarageGateChangeEntity::gateId, GarageGateChangeEntity::driveway)
+                .containsExactly(tuple(147L, true), tuple(148L, false)))
+            .verifyComplete();
     }
 }

@@ -114,9 +114,18 @@ removal). The plugins the Boot parent manages carry no version of their own.
   (164 `Driveway gate`, the BLU sensor on the BTHome gateway 163 `Gate relay`, `bthomesensor:201`), and `GarageSensors`
   reads them with those of the garage gates - the same gateways, topics, `garage_sensor_reading` and silence bound;
   `GET /` adds `gate.state`, `since` and `sensors`, all left out for a gate without a sensor (missing is never closed). The
-  availability monitor tells it not known after 5 min as a garage gate (item `driveway:<id>`). Its changes are not
-  written yet (`GarageChangeLog` writes for garage gates only - the history is HAS-553), and nothing is told to the
-  household (HAS-554). `POST /open`, the screen and the panels are unchanged.
+  availability monitor tells it not known after 5 min as a garage gate (item `driveway:<id>`). Nothing is told to the
+  household yet (HAS-554).
+- **The history of the driveway gate and its opening confirmed** (HAS-553): `GarageChangeLog` writes its changes beside
+  those of the garage gates - the same 5 s settle rule, `garage_gate_change` with `gate_id` 147 and **`driveway` true
+  (V9, default false - every older row a garage gate)**, so the kind of a row never depends on whether the registry was
+  read; the openings by the remote controls are in it too (no command), and the nightly retention deletes them with the
+  rest. `GET /events` serves them as the kind `driveway` (`state`, `openForSeconds` on a closing; `gate` left out as in
+  the commands of the driveway gate), read into the same list as the garage changes. `GateOpener` keeps the `since` of
+  the gate read before the pulse went out (every source - screen, dashboard, panels) and remembers it once the Shelly
+  took it: a different `since` later is `lastCommandConfirmed: true` in `GET /`, none within 60 s `false`, a second pulse
+  within 60 s cancels the check, and a state not known now leaves it out (a silent gateway is no answer - never `false`);
+  left out without a sensor or without a pulse since the start - in memory, the rule of `GaragePulser`.
 - **The pulse of a garage gate and its history** (HAS-474, `garage/GaragePulser`, `GarageChangeLog`): `POST
   /garage/{id}/pulse?source=dashboard&member=` - the member checked by `HouseholdMembers` (shared with `POST /open` since),
   one `relay(address, channel, true)`, never retried, **no repeat window** (owner, 2026-11-18: a second press stops the

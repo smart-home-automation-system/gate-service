@@ -25,7 +25,8 @@ import java.util.Optional;
 //MAX_PERIOD, as one timeline, the newest first - both tables read newest first and merged by their time. The commands
 //(a few a day) are read first into a list, so the read holds one of the two connections of the pool at a time and
 //never keeps the listener of the station from writing. No picture: the station gives none (HAS-444). Since HAS-474 also
-//the changes of the garage gates (read into a list the same way, before the commands) and the pulses among the commands
+//the changes of the garage gates (read into a list the same way, before the commands) and the pulses among the commands;
+//since HAS-553 the changes of the driveway gate in the same list, as the kind driveway
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -51,13 +52,15 @@ public class GateEventService {
                 Flux.fromIterable(lists.getT1())));
     }
 
-    //a change of a garage gate: open, or closed with how long it stood open - two times of the house compared in its zone
+    //a change of a garage gate - or since HAS-553 of the driveway gate, its gate left out as in its commands: open, or
+    //closed with how long it stood open - two times of the house compared in its zone
     GateEvent eventOf(final GarageGateChangeEntity change) {
+        final boolean driveway = Boolean.TRUE.equals(change.driveway());
         final Long openFor = Boolean.TRUE.equals(change.open()) || change.openSince() == null
             ? null
             : Duration.between(change.openSince().atZone(clock.getZone()), change.at().atZone(clock.getZone())).toSeconds();
-        return new GateEvent(GateEvent.GARAGE, change.at(), null, null, null, null, null, null, null, change.gateId(),
-            Boolean.TRUE.equals(change.open()) ? "open" : "closed", openFor);
+        return new GateEvent(driveway ? GateEvent.DRIVEWAY : GateEvent.GARAGE, change.at(), null, null, null, null, null,
+            null, null, driveway ? null : change.gateId(), Boolean.TRUE.equals(change.open()) ? "open" : "closed", openFor);
     }
 
     //from included, to not

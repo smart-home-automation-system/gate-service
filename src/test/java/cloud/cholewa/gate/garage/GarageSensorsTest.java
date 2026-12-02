@@ -220,6 +220,24 @@ class GarageSensorsTest {
         verify(changeLog, never()).logChange(69L, true, START.plusSeconds(358), null);
     }
 
+    //a value first heard without its time takes the time of the next report of it
+    @Test
+    void should_take_the_time_of_a_value_first_heard_without_one() {
+        gatewayHolds(window(202, KATE, false, START.minusSeconds(3600)));
+        sensors.refresh().as(StepVerifier::create).verifyComplete();
+        final BthomeSensorStatus untimed = new BthomeSensorStatus();
+        untimed.setId(202);
+        untimed.setValue(true);
+        now.set(START.plusSeconds(60));
+        sensors.observe(GATEWAY, 202, untimed).as(StepVerifier::create).verifyComplete();
+        assertThat(sensors.stateOf(KATE_GATE).since()).isNull();
+
+        now.set(START.plusSeconds(120));
+        sensors.observe(GATEWAY, 202, status(202, true, START.plusSeconds(118))).as(StepVerifier::create).verifyComplete();
+
+        assertThat(sensors.stateOf(KATE_GATE).since()).isEqualTo(house(START.plusSeconds(118)));
+    }
+
     //a gateway restarted brings back an older state with its old time: the newer one stays
     @Test
     void should_keep_the_newer_reading_when_the_gateway_gives_an_older_one() {

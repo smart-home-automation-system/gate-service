@@ -93,6 +93,21 @@ public class HouseholdNotifier {
             .build(), event.getValue()));
     }
 
+    //The driveway gate left open (HAS-554, read by notification-service >= 0.18.0): the alarm or its repeat, or the gate
+    //closed after it - true once the broker confirmed it, false when it could not be told (a WARN), never an error
+    public Mono<Boolean> drivewayGate(final HouseholdEvent event, final GateDevice gate, final LocalDateTime openSince,
+                                      final int reminder, final LocalDateTime at) {
+        return Mono.defer(() -> publish(HouseholdNotification.builder()
+            .event(event)
+            .subject(gate.name())
+            .deviceId(gate.id())
+            .occurredAt(at)
+            .reminder(reminder)
+            .openSince(openSince)
+            .acknowledgePath(GATE_PAGE)
+            .build(), event.getValue()));
+    }
+
     private static HouseholdNotification ring(final IntercomDevice station, final LocalDateTime at) {
         return HouseholdNotification.builder()
             .event(HouseholdEvent.DOORBELL_RINGING)

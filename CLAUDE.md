@@ -114,8 +114,20 @@ removal). The plugins the Boot parent manages carry no version of their own.
   (164 `Driveway gate`, the BLU sensor on the BTHome gateway 163 `Gate relay`, `bthomesensor:201`), and `GarageSensors`
   reads them with those of the garage gates - the same gateways, topics, `garage_sensor_reading` and silence bound;
   `GET /` adds `gate.state`, `since` and `sensors`, all left out for a gate without a sensor (missing is never closed). The
-  availability monitor tells it not known after 5 min as a garage gate (item `driveway:<id>`). Nothing is told to the
-  household yet (HAS-554).
+  availability monitor tells it not known after 5 min as a garage gate (item `driveway:<id>`).
+- **The alarm of the driveway gate left open** (HAS-554, `garage/DrivewayAlarms`, owner 2026-11-28): one alarm, whoever is
+  or is not at home and whatever the weather - no temperature and no presence is read for it. Judged in the pass of
+  `GarageAlarms` (every minute, after the garage gates, on the same read of the episodes; the weather and the presence are
+  read only when a garage gate is there) by `DrivewayAlarmEvaluator` - pure, tested on a clock: open for
+  `gate.driveway.alarm.open-for` (10 min) raises `driveway gate open long`, repeated every `every` (30 min) while it stays
+  open, at most 10 (the bound of `reminder`); the gate closed is one `driveway gate closed` for the open episode (and for
+  one of an earlier opening, closed and opened again between two passes); a gate not known does nothing and keeps its
+  episode; a driveway gate without a sensor is not judged. Episodes in `garage_gate_alert` (kind `LONG`, `gate_id` 147 -
+  no migration), written only once the broker confirmed the message (`HouseholdNotifier.drivewayGate`, subject the gate of
+  the registry, `deviceId`, `openSince`, `reminder`, `acknowledgePath` `/gate`; worded by notification-service >= 0.18.0).
+  `GET /garage/alerts` serves its open episode with those of the garage gates: `kind` long, **`level` alarm** - told from a
+  garage warning by the registry (the driveway gate of `GateRegistry.current()`), so before the first read of the registry
+  it reads as a warning without a name. Durations in minutes with bounds, pinned by a test.
 - **The history of the driveway gate and its opening confirmed** (HAS-553): `GarageChangeLog` writes its changes beside
   those of the garage gates - the same 5 s settle rule, `garage_gate_change` with `gate_id` 147 and **`driveway` true
   (V9, default false - every older row a garage gate)**, so the kind of a row never depends on whether the registry was

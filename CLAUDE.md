@@ -103,7 +103,9 @@ removal). The plugins the Boot parent manages carry no version of their own.
   `device.prod.gate` (`GarageEventRouter`, next to the router of the intercom in `DeviceEventConsumer` - each drops
   what is not its own before reading a body). A BLU sensor has no beacon: a state holds while its gateway confirms
   it, `gate.garage.gateway-silent-after` (PT30M, in minutes, 10 min - 24 h); a gate is open when one sensor is,
-  not known when one is not known, closed when all are; `since` the time its gateway heard the deciding reading.
+  not known when one is not known, closed when all are; `since` the time its gateway first heard the deciding
+  value - the same value heard again (the sensor of the driveway gate, outdoors, sends every few minutes) only confirms
+  it and never moves `since` (HAS-554, 0.16.1).
   **`garage_sensor_reading` (V4)** - per sensor, not per gate as the task planned: the last reading, read back at the
   start as not confirmed (`GarageReadingLoader`, the rule of HAS-419/420), an older reading never replaces a newer
   one (the upsert). `GET /garage`, `/garage/{id}` (`NOT_FOUND_GATE`) - memory only, no query. `GET /garage/alerts`

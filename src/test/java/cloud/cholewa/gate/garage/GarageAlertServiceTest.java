@@ -4,6 +4,7 @@ import cloud.cholewa.gate.api.model.GarageAlertReply;
 import cloud.cholewa.gate.database.GarageGateAlertEntity;
 import cloud.cholewa.gate.database.GarageGateAlertRepository;
 import cloud.cholewa.gate.gate.GarageGate;
+import cloud.cholewa.gate.gate.GateDevice;
 import cloud.cholewa.gate.gate.GateRegistry;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
@@ -43,6 +44,21 @@ class GarageAlertServiceTest {
             .expectNext(new GarageAlertReply(149, null, "empty house", "alarm", OPEN, OPEN.plusMinutes(40), 0))
             .expectNext(new GarageAlertReply(148, "Kate", "long", "warning", OPEN, OPEN.plusMinutes(30), 0))
             .expectNext(new GarageAlertReply(148, "Kate", "cold", "alarm", OPEN, OPEN.plusMinutes(15), 1))
+            .verifyComplete();
+    }
+
+    //HAS-554: open long is the one alarm of the driveway gate - level alarm, named as the registry names it
+    @Test
+    void should_answer_the_alarm_of_the_driveway_gate_as_an_alarm() {
+        when(gateRegistry.garage(147)).thenReturn(Optional.empty());
+        when(gateRegistry.current()).thenReturn(Optional.of(new GateRegistry.GateState(
+            new GateDevice(147, "Gate", "192.0.2.85", 0, List.of(164L)), 1.0, true, null)));
+        when(repository.findByClosedAtIsNull()).thenReturn(Flux.just(
+            new GarageGateAlertEntity(4L, 147L, GarageAlarmEvaluator.LONG, OPEN, OPEN.plusMinutes(10),
+                OPEN.plusMinutes(40), 1, null)));
+
+        service.open().as(StepVerifier::create)
+            .expectNext(new GarageAlertReply(147, "Gate", "long", "alarm", OPEN, OPEN.plusMinutes(10), 1))
             .verifyComplete();
     }
 }

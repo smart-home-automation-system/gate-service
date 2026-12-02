@@ -35,7 +35,9 @@ import java.util.stream.Collectors;
 //is at home - a read that fails is not known (no cold, never empty), never a stop of the pass - then does what the
 //evaluator says, gate after gate. An episode is written only once its message was told (raised or repeated), so a
 //broker away repeats it the next pass; a closed gate ends its episodes whatever the "closed" came to. Nothing told ever
-//fails or stalls the pass (HouseholdNotifier); a write that fails is a WARN. Bounded below the minute of its delay
+//fails or stalls the pass (HouseholdNotifier); a write that fails is a WARN. Bounded below the minute of its delay. The
+//alarm of the driveway gate (HAS-554, DrivewayAlarms) is judged in the same pass on the same episodes, after the garage
+//gates - the temperature and the presence are read only for a garage gate
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -49,6 +51,7 @@ public class GarageAlarms {
     private final PresenceClient presenceClient;
     private final GarageGateAlertRepository repository;
     private final HouseholdNotifier householdNotifier;
+    private final DrivewayAlarms drivewayAlarms;
     private final GarageAlarmProperties properties;
     private final Clock clock;
 
@@ -57,13 +60,30 @@ public class GarageAlarms {
         return ScheduledPass.bounded("garage alarms", LIMIT, this::judgeOnce);
     }
 
+    //the garage gates, then the driveway gate (HAS-554) on the same read of the episodes
     Mono<Void> judgeOnce() {
+        return Mono.defer(() -> gateRegistry.garages().isEmpty() && drivewayAlarms.nothingToJudge()
+            ? Mono.empty()
+            : openEpisodes().flatMap(this::judgeAll));
+    }
+
+    private Mono<Void> judgeAll(final Map<Long, List<GarageGateAlertEntity>> episodes) {
+        return judgeGarages(episodes)
+            .then(drivewayAlarms.judge(episodes));
+    }
+
+    private Mono<Void> judgeGarages(final Map<Long, List<GarageGateAlertEntity>> episodes) {
         return Mono.defer(() -> gateRegistry.garages().isEmpty()
             ? Mono.empty()
-            : Mono.zip(openEpisodes(), temperature(), house())
-                .flatMapMany(read -> Flux.fromIterable(gateRegistry.garages())
-                    .concatMap(gate -> judge(gate.gate(), read.getT1(), read.getT2(), read.getT3())))
-                .then());
+            : Mono.zip(temperature(), house())
+                .flatMap(read -> judgeEach(episodes, read.getT1(), read.getT2())));
+    }
+
+    private Mono<Void> judgeEach(final Map<Long, List<GarageGateAlertEntity>> episodes,
+                                 final Optional<Temperature> temperature, final HouseOccupancy house) {
+        return Flux.fromIterable(gateRegistry.garages())
+            .concatMap(gate -> judge(gate.gate(), episodes, temperature, house))
+            .then();
     }
 
     private Mono<Map<Long, List<GarageGateAlertEntity>>> openEpisodes() {

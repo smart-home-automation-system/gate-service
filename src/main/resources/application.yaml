@@ -91,6 +91,12 @@ gate:
       long-after: 30m
       alarm-every: 30m
       warning-every: 60m
+  # the alarm of the driveway gate left open (HAS-554, owner 2026-11-28): open for open-for, whoever is or is not at
+  # home and whatever the weather; a repeat every every while it stays open, at most 10 (the reminder of the payload)
+  driveway:
+    alarm:
+      open-for: 10m
+      every: 30m
   # the availability monitor (HAS-453): how long the bridge may say offline, a Shelly of a gate go without answering or a
   # garage gate stay not known before the owner is told on the technical channel, and how often he is told again
   monitor:

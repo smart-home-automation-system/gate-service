@@ -158,6 +158,23 @@ class HouseholdNotifierTest {
             .as(StepVerifier::create).expectNext(false).verifyComplete();
     }
 
+    //HAS-554: the driveway gate left open - since when, the repeat, the gate page to open; no temperature
+    @Test
+    void should_tell_the_driveway_gate_left_open_and_say_whether_it_was_told() {
+        final GateDevice gate = new GateDevice(147L, "Gate", "192.0.2.85", 0, List.of(164L));
+
+        notifier.drivewayGate(HouseholdEvent.DRIVEWAY_GATE_OPEN_LONG, gate, AT.minusMinutes(10), 2, AT)
+            .as(StepVerifier::create).expectNext(true).verifyComplete();
+
+        assertThat(published(1)).containsExactly(HouseholdNotification.builder().devices(List.of())
+            .event(HouseholdEvent.DRIVEWAY_GATE_OPEN_LONG).subject("Gate").deviceId(147L).occurredAt(AT).reminder(2)
+            .openSince(AT.minusMinutes(10)).acknowledgePath("/gate").build());
+
+        when(publisher.publishHousehold(any())).thenReturn(Mono.error(new IllegalStateException("nack")));
+        notifier.drivewayGate(HouseholdEvent.DRIVEWAY_GATE_CLOSED, gate, AT.minusMinutes(10), 0, AT)
+            .as(StepVerifier::create).expectNext(false).verifyComplete();
+    }
+
     //a notification never fails what it reports on
     @Test
     void should_complete_when_the_broker_refuses() {

@@ -126,7 +126,8 @@ public final class GarageAlarmEvaluator {
     }
 
     //two times of the house compared as instants of its zone, so the night the clocks change counts the hour right
-    private static Duration between(final LocalDateTime from, final LocalDateTime to, final ZoneId zone) {
+    //the driveway gate too (DrivewayAlarmEvaluator)
+    static Duration between(final LocalDateTime from, final LocalDateTime to, final ZoneId zone) {
         return Duration.between(from.atZone(zone), to.atZone(zone));
     }
 }

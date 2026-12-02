@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -48,8 +49,9 @@ class GarageAlarmsTest {
     private final PresenceClient presenceClient = mock(PresenceClient.class);
     private final GarageGateAlertRepository repository = mock(GarageGateAlertRepository.class);
     private final HouseholdNotifier notifier = mock(HouseholdNotifier.class);
+    private final DrivewayAlarms drivewayAlarms = mock(DrivewayAlarms.class);
     private final GarageAlarms alarms = new GarageAlarms(gateRegistry, garageSensors, weatherClient, presenceClient,
-        repository, notifier, new GarageAlarmProperties(Duration.ofMinutes(15), 15.0, Duration.ofMinutes(5),
+        repository, notifier, drivewayAlarms, new GarageAlarmProperties(Duration.ofMinutes(15), 15.0, Duration.ofMinutes(5),
         Duration.ofMinutes(30), Duration.ofMinutes(30), Duration.ofHours(1)), CLOCK);
 
     @BeforeEach
@@ -61,6 +63,7 @@ class GarageAlarmsTest {
         when(repository.findByClosedAtIsNull()).thenReturn(Flux.empty());
         when(repository.save(any())).thenAnswer(saved -> Mono.just(saved.getArgument(0)));
         when(notifier.garageGate(any(), any(), any(), anyInt(), any(), any())).thenReturn(Mono.just(true));
+        when(drivewayAlarms.judge(any())).thenReturn(Mono.empty());
     }
 
     @Test
@@ -125,11 +128,36 @@ class GarageAlarmsTest {
     }
 
     @Test
-    void should_read_nothing_without_a_garage_gate() {
+    void should_read_nothing_without_a_garage_gate_or_a_driveway_gate_to_judge() {
         when(gateRegistry.garages()).thenReturn(List.of());
+        when(drivewayAlarms.nothingToJudge()).thenReturn(true);
 
         alarms.judgeOnce().as(StepVerifier::create).verifyComplete();
 
         verify(repository, never()).findByClosedAtIsNull();
+    }
+
+    //HAS-554: the driveway gate judged on the same read of the episodes, after the garage gates
+    @Test
+    void should_judge_the_driveway_gate_on_the_episodes_of_the_pass() {
+        final GarageGateAlertEntity driveway = new GarageGateAlertEntity(9L, 147L, GarageAlarmEvaluator.LONG,
+            NOW.minusMinutes(20), NOW.minusMinutes(10), NOW.minusMinutes(10), 0, null);
+        when(repository.findByClosedAtIsNull()).thenReturn(Flux.just(driveway));
+
+        alarms.judgeOnce().as(StepVerifier::create).verifyComplete();
+
+        verify(drivewayAlarms).judge(Map.of(147L, List.of(driveway)));
+    }
+
+    //without a garage gate the weather and the presence are not read, the driveway gate is still judged
+    @Test
+    void should_judge_the_driveway_gate_without_a_garage_gate_and_read_neither_weather_nor_presence() {
+        when(gateRegistry.garages()).thenReturn(List.of());
+
+        alarms.judgeOnce().as(StepVerifier::create).verifyComplete();
+
+        verify(drivewayAlarms).judge(Map.of());
+        verify(weatherClient, never()).outside();
+        verify(presenceClient, never()).residents();
     }
 }

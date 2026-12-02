@@ -45,8 +45,8 @@ import java.util.stream.Stream;
 //its own silence proves nothing: a state stands while its gateway confirms it, by a read or a publish, within
 //gate.garage.gateway-silent-after. A sensor that never reported, or whose gateway went silent, is not known - a failing
 //sensor never passes for a closed gate. A gate is judged by its sensors: open when one reports open, not known when one
-//is not known, closed when every one is closed, since the time its gateway heard the reading that decides it. The last
-//reading of every sensor is stored (GarageSensorStore) and read back at the start as not confirmed: the history a
+//is not known, closed when every one is closed, since the time its gateway first heard the value that decides it. The
+//last reading of every sensor is stored (GarageSensorStore) and read back at the start as not confirmed: the history a
 //gateway value is compared with, never a state the gate is told by
 @Slf4j
 @Component
@@ -109,9 +109,9 @@ public class GarageSensors {
     }
 
     /**
-     * What a sensor last said: {@code open} null until it said anything; {@code updatedAt} when the gateway heard it;
-     * {@code confirmedAt} when a gateway last stood for it, null for a reading read back from the table that no gateway
-     * has stood for since the start.
+     * What a sensor last said: {@code open} null until it said anything; {@code updatedAt} when a gateway first heard
+     * that value; {@code confirmedAt} when a gateway last stood for it, null for a reading read back from the table that
+     * no gateway has stood for since the start.
      */
     record Reading(Boolean open, Instant updatedAt, LocalDateTime confirmedAt) {
     }
@@ -120,8 +120,8 @@ public class GarageSensors {
     }
 
     /**
-     * What the sensors of a garage gate say now: {@code since} - when its gateway heard the reading that decides it (the
-     * house time), left out when not known; {@code confirmedAt} - when a gateway last stood for it.
+     * What the sensors of a garage gate say now: {@code since} - when its gateway first heard the value that decides it
+     * (the house time), left out when not known; {@code confirmedAt} - when a gateway last stood for it.
      */
     public record GarageReading(GarageState state, LocalDateTime since, LocalDateTime confirmedAt) {
     }
@@ -215,8 +215,7 @@ public class GarageSensors {
 
     /**
      * A reading of a sensor that changed, to be stored: {@code flipped} - its value changed (HAS-474: a change of the
-     * gate, logged for the timeline), not only heard again later; {@code openedHeard} - for a closing, when the opening
-     * before it was heard.
+     * gate, logged for the timeline); {@code openedHeard} - for a closing, when the opening before it was heard.
      */
     record Change(long sensor, Reading reading, boolean flipped, Instant openedHeard) {
     }
@@ -280,7 +279,7 @@ public class GarageSensors {
     //A value that is not a truth is not a state: the gateway stood for the sensor all the same. Of two reports the one
     //the gateway heard later counts - a read of the gateway may bring an older state than a publish a moment before it,
     //and a gateway restarted may bring back a state older than the one stored before the restart.
-    //Answers the reading to store: a new value, or the same value heard later - never a confirmation
+    //Answers the reading to store: a new value - the same value heard again only confirms it
     private Optional<Change> report(final String gateway, final long sensor, final BthomeSensorStatus status,
                                     final LocalDateTime now) {
         final Boolean open = status.getValue() instanceof Boolean value ? value : null;
@@ -310,16 +309,19 @@ public class GarageSensors {
         return new Change(sensor, next, flipped, closing ? held.updatedAt() : null);
     }
 
-    //a value not older than the one held; another value than the held one is logged
+    //a value not older than the one held; another value than the held one is logged and taken with its time
     private Reading next(final long sensor, final Reading held, final boolean open, final Instant updatedAt,
                          final LocalDateTime now) {
         if (held == null || !Boolean.valueOf(open).equals(held.open())) {
             log.info("Opening sensor {} ({}): {}", sensor, nameOf(sensor), word(open));
+            return new Reading(open, updatedAt, now);
         }
-        return new Reading(open, updatedAt, now);
+        //HAS-554: the same value heard again keeps the time it was first heard - a sensor outdoors sends every few
+        //minutes (its light), and a gate open since then would never stand open long
+        return new Reading(open, held.updatedAt() == null ? updatedAt : held.updatedAt(), now);
     }
 
-    //a new value, or the same value heard later - never a confirmation of what is held
+    //a new value, or a time for a value held without one - never a confirmation of what is held
     private static boolean isChange(final Reading held, final Reading next) {
         return held == null || !Objects.equals(held.open(), next.open())
             || next.updatedAt() != null && !next.updatedAt().equals(held.updatedAt());

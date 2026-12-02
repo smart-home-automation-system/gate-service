@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -179,7 +180,7 @@ class GarageSensorsTest {
     }
 
     //HAS-474: a change of the value is logged for the timeline, with since when it stood open; the same value heard
-    //again is stored, never logged as a change
+    //again is never logged as a change
     @Test
     void should_log_a_change_of_the_value_for_the_timeline() {
         gatewayHolds(window(202, KATE, false, START.minusSeconds(3600)));
@@ -193,6 +194,30 @@ class GarageSensorsTest {
         verify(changeLog).logChange(69L, true, START.plusSeconds(58), null);
         verify(changeLog).logChange(69L, false, START.plusSeconds(118), START.plusSeconds(58));
         verify(changeLog, never()).logChange(69L, false, START.plusSeconds(119), null);
+    }
+
+    //HAS-554: a sensor outdoors sends the same value every few minutes (its light) - the gate stands open since it was
+    //first heard open, by the topic or by a read of the gateway, and nothing is written again
+    @Test
+    void should_keep_the_first_time_of_a_value_heard_again() {
+        gatewayHolds(window(202, KATE, false, START.minusSeconds(3600)));
+        sensors.refresh().as(StepVerifier::create).verifyComplete();
+        now.set(START.plusSeconds(60));
+        sensors.observe(GATEWAY, 202, status(202, true, START.plusSeconds(58))).as(StepVerifier::create).verifyComplete();
+
+        now.set(START.plusSeconds(360));
+        sensors.observe(GATEWAY, 202, status(202, true, START.plusSeconds(358))).as(StepVerifier::create).verifyComplete();
+        now.set(START.plusSeconds(660));
+        gatewayHolds(window(202, KATE, true, START.plusSeconds(655)));
+        sensors.refresh().as(StepVerifier::create).verifyComplete();
+
+        assertThat(sensors.stateOf(KATE_GATE)).isEqualTo(new GarageSensors.GarageReading(GarageState.OPEN,
+            house(START.plusSeconds(58)), house(START.plusSeconds(660))));
+        verify(store).save(69L, new GarageSensors.Reading(true, START.plusSeconds(58), house(START.plusSeconds(60))));
+        //the first closed reading and the opening - nothing of the two repeats
+        verify(store, times(2)).save(anyLong(), any());
+        verify(changeLog).logChange(69L, true, START.plusSeconds(58), null);
+        verify(changeLog, never()).logChange(69L, true, START.plusSeconds(358), null);
     }
 
     //a gateway restarted brings back an older state with its old time: the newer one stays
